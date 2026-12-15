@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 import { submitRsvp } from '../firebase/invitationsService';
+import { trackEvent } from '../utils/analytics';
 import { TRANSLATIONS } from '../i18n/translations';
 import type { InvitationConfig, InvitationLang } from '../types/invitation';
 
@@ -17,6 +18,7 @@ export function RsvpSection({ invitation, lang }: RsvpSectionProps) {
   const [submitting, setSubmitting] = useState(false);
   const [submittedChoice, setSubmittedChoice] = useState<boolean | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [honeypot, setHoneypot] = useState('');
 
   if (!invitation.showRsvp) {
     return null;
@@ -58,6 +60,12 @@ export function RsvpSection({ invitation, lang }: RsvpSectionProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || submitting) return;
+    if (honeypot) { setSubmittedChoice(attending); return; } // silent bot trap
+    const last = Number(localStorage.getItem(`rsvp_last_${invitation.slug}`) || 0);
+    if (Date.now() - last < 60000) {
+      setErrorMsg(lang === 'ar' ? 'استنى دقيقة قبل ما تبعت رد تاني.' : 'Please wait a minute before sending another response.');
+      return;
+    }
     setSubmitting(true);
     setErrorMsg('');
 
@@ -68,6 +76,8 @@ export function RsvpSection({ invitation, lang }: RsvpSectionProps) {
         guests: !isGuestbook && attending && showGuestsCount ? guests : 1,
         note: showNote ? note.trim() : '',
       });
+      localStorage.setItem(`rsvp_last_${invitation.slug}`, String(Date.now()));
+      trackEvent('rsvp_submit', invitation.slug);
       setSubmittedChoice(isGuestbook ? true : attending);
     } catch {
       setErrorMsg(strings.rsvpError);
@@ -170,6 +180,7 @@ export function RsvpSection({ invitation, lang }: RsvpSectionProps) {
               backgroundColor: 'var(--surface-card)',
             }}
           >
+            <input type="text" name="website" value={honeypot} onChange={(e) => setHoneypot(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, opacity: 0 }} />
             <div>
               <label
                 htmlFor="rsvp-name"

@@ -1,29 +1,35 @@
 {
-  "name": "inv",
+  "name": "da3oa",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
     "firebase": "^13.5.0",
+    "firebase-admin": "^14.6.0",
     "lucide-react": "^1.83.0",
+    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
-    "vite": "^8.4.0"
-  }
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "description": "Luxury Arabic-first digital wedding invitations with 3D envelope, RSVP, themes, and an admin studio."
 }

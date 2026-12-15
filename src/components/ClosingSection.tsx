@@ -1,12 +1,11 @@
+import { buildWhatsAppUrl } from '../config/site';
 import { TRANSLATIONS } from '../i18n/translations';
 import type { InvitationConfig, InvitationLang } from '../types/invitation';
 import { FloralSpray } from './BotanicalOrnament';
 
-const WHATSAPP_URL =
-  'https://wa.me/201202074649?text=' +
-  encodeURIComponent(
-    'مرحباً، أعجبتني الدعوة وأرغب في الاستفادة من عرض خصم الـ 75% لتصميم دعوتي / موقعي الخاص'
-  );
+const WHATSAPP_URL = buildWhatsAppUrl(
+  'مرحبًا، أعجبتني الدعوة وأرغب في الاستفادة من عرض خصم الـ 75% لتصميم دعوتي / موقعي الخاص'
+);
 
 interface ClosingSectionProps {
   invitation: InvitationConfig;

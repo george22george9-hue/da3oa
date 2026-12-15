@@ -1,5 +1,7 @@
 rules_version = '2';
 
+// NOTE: deploy these rules from Firebase Console / CLI only after review.
+// They are not auto-deployed by Vercel.
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAdmin() {
@@ -8,24 +10,41 @@ service cloud.firestore {
     }
 
     match /invitations/{slug} {
-      // Guests with a direct link can read that specific invitation only
+      // Guests with a direct link can read that specific invitation only.
+      // Draft/archived gating is enforced in the app; keep slugs unguessable
+      // for private drafts. Only admin can list or modify invitations.
       allow get: if true;
-      // Only the developer/admin can list all invitations or modify them
       allow list, create, update, delete: if isAdmin();
 
       match /rsvps/{rsvpId} {
-        // Guests can submit RSVP for an existing invitation
-        allow create: if exists(/databases/$(database)/documents/invitations/$(slug))
-          && request.resource.data.keys().hasAll(['name', 'attending', 'guests', 'createdAt'])
-          && request.resource.data.name is string
-          && request.resource.data.name.size() > 0
-          && request.resource.data.name.size() <= 100
-          && request.resource.data.attending is bool
-          && request.resource.data.guests is int
-          && request.resource.data.guests >= 1
-          && request.resource.data.guests <= 15;
+        function invitation() {
+          return get(/databases/$(database)/documents/invitations/$(slug)).data;
+        }
+        function maxGuests() {
+          return invitation().get('rsvpConfig', {}).get('maxGuests', 8);
+        }
+        function validRsvp() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['name', 'attending', 'guests', 'note', 'createdAt'])
+            && d.keys().hasAll(['name', 'attending', 'guests', 'createdAt'])
+            && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+            && d.attending is bool
+            && d.guests is int && d.guests >= 1 && d.guests <= 15
+            && d.guests <= maxGuests()
+            && (!('note' in d) || (d.note is string && d.note.size() <= 400))
+            && d.createdAt is int
+            && d.createdAt > request.time.toMillis() - 604800000
+            && d.createdAt < request.time.toMillis() + 300000;
+        }
 
-        // Only the developer/admin can read or manage RSVP responses
+        // Guests can submit RSVP only for a published invitation.
+        allow create: if exists(/databases/$(database)/documents/invitations/$(slug))
+          && invitation().get('status', 'published') == 'published'
+          && invitation().get('showRsvp', true) == true
+          && validRsvp();
+
+        // Only admin reads RSVPs directly. The couple's read-only follow-up
+        // goes through the Vercel function with a hashed token + Admin SDK.
         allow read, update, delete: if isAdmin();
       }
     }

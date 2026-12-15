@@ -582,6 +582,7 @@ export function EnvelopeScene({
 
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
+      if (document.hidden) return; // pause rendering in background tabs
       const elapsed = (now - startClock) * 0.001;
 
       pointer.x += (pointer.tx - pointer.x) * 0.04;

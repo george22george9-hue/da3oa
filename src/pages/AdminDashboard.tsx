@@ -1,6 +1,7 @@
 import {
   Check,
   Copy,
+  Download,
   ExternalLink,
   Globe,
   LogOut,
@@ -20,6 +21,8 @@ import {
   type User,
 } from 'firebase/auth';
 import { AdminDesignPreview } from '../components/AdminDesignPreview';
+import { QrCodeCard } from '../components/QrCodeCard';
+import { randomToken, sha256Hex, slugifyInvitation } from '../utils/invitationLogic';
 import { DEFAULT_INVITATION } from '../data/defaultInvitation';
 import { ADMIN_EMAIL, auth, googleProvider } from '../firebase/client';
 import {
@@ -27,8 +30,10 @@ import {
   listInvitations,
   listRsvps,
   saveInvitation,
+  uploadInvitationImage,
 } from '../firebase/invitationsService';
 import { ADMIN_STRINGS, LAYOUT_PRESETS, THEME_PRESETS } from '../i18n/adminTranslations';
+import { downloadRsvpCsv } from '../utils/rsvpCsv';
 import type {
   InvitationConfig,
   InvitationLang,
@@ -37,10 +42,11 @@ import type {
   RsvpCustomConfig,
   RsvpEntry,
   RsvpMode,
+  InvitationStatus,
   SealTone,
 } from '../types/invitation';
 
-function compressImageToDataUrl(file: File, maxDim = 820): Promise<string> {
+function compressImage(file: File, maxDim = 820): Promise<{ dataUrl: string; blob: Blob }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image file.'));
@@ -60,7 +66,8 @@ function compressImageToDataUrl(file: File, maxDim = 820): Promise<string> {
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+        canvas.toBlob((blob) => resolve({ dataUrl, blob: blob || new Blob() }), 'image/jpeg', 0.78);
       };
       img.src = String(reader.result);
     };
@@ -68,13 +75,7 @@ function compressImageToDataUrl(file: File, maxDim = 820): Promise<string> {
   });
 }
 
-function slugify(groom: string, bride: string): string {
-  const clean = `${groom}-${bride}`
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return clean || `wedding-${Date.now()}`;
-}
+const slugify = slugifyInvitation;
 
 function emptyDraft(): InvitationConfig {
   return {
@@ -88,6 +89,7 @@ function emptyDraft(): InvitationConfig {
     theme: 'ivory-gold',
     layout: 'editorial-classic',
     eventDateIso: '2027-02-14T16:00:00+02:00',
+    eventEndIso: '2027-02-14T20:00:00+02:00',
     timeLabelEn: '4:00 PM – 8:00 PM',
     timeLabelAr: '٤:٠٠ – ٨:٠٠ مساءً',
     venueNameEn: '',
@@ -127,6 +129,8 @@ function emptyDraft(): InvitationConfig {
     couplePhotoUrl: '',
     galleryUrls: [],
     musicUrl: '',
+    status: 'draft',
+    schedule: [],
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
@@ -152,6 +156,9 @@ export function AdminDashboard() {
   const [isEditingExisting, setIsEditingExisting] = useState(false);
   const [draft, setDraft] = useState<InvitationConfig>(() => emptyDraft());
   const [galleryText, setGalleryText] = useState('');
+  const [scheduleText, setScheduleText] = useState('');
+  const [clientLink, setClientLink] = useState('');
+  const [qrSlug, setQrSlug] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -239,6 +246,8 @@ export function AdminDashboard() {
     setIsEditingExisting(false);
     setDraft(emptyDraft());
     setGalleryText('');
+    setScheduleText('');
+    setClientLink('');
     setFormError('');
     setEditorOpen(true);
   };
@@ -249,6 +258,7 @@ export function AdminDashboard() {
       ...inv,
       theme: inv.theme || 'ivory-gold',
       layout: inv.layout || 'editorial-classic',
+      eventEndIso: inv.eventEndIso || '',
       rsvpConfig: {
         mode: 'rsvp',
         maxGuests: 8,
@@ -258,6 +268,8 @@ export function AdminDashboard() {
       },
     });
     setGalleryText((inv.galleryUrls || []).join('\n'));
+    setScheduleText((inv.schedule || []).map((i) => [i.timeAr, i.titleAr, i.placeAr || '', i.timeEn, i.titleEn, i.placeEn || '', i.mapsUrl || ''].join(' | ')).join('\n'));
+    setClientLink('');
     setFormError('');
     setEditorOpen(true);
   };
@@ -296,8 +308,13 @@ export function AdminDashboard() {
         draft.monogram.trim() ||
         `${(draft.groomEn[0] || 'A').toUpperCase()} & ${(draft.brideEn[0] || 'M').toUpperCase()}`;
 
+      const schedule = scheduleText.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+        const [timeAr = '', titleAr = '', placeAr = '', timeEn = '', titleEn = '', placeEn = '', mapsUrl = ''] = line.split('|').map((x) => x.trim());
+        return { timeAr, titleAr, placeAr, timeEn, titleEn, placeEn, mapsUrl };
+      });
       await saveInvitation({
         ...draft,
+        schedule,
         slug: computedSlug,
         monogram,
         theme: draft.theme || 'ivory-gold',
@@ -647,7 +664,7 @@ export function AdminDashboard() {
                         month: 'short',
                         year: 'numeric',
                       })}{' '}
-                      • {isAr ? inv.venueNameAr : inv.venueNameEn}
+                      • {isAr ? inv.venueNameAr : inv.venueNameEn} • {(inv.status || 'published') === 'published' ? (isAr ? 'منشورة' : 'Published') : inv.status === 'draft' ? (isAr ? 'مسودة' : 'Draft') : (isAr ? 'مؤرشفة' : 'Archived')}
                     </p>
                   </div>
 
@@ -672,6 +689,9 @@ export function AdminDashboard() {
                       <span>{t.rsvps}</span>
                     </button>
 
+                    <button type="button" onClick={() => setQrSlug(qrSlug === inv.slug ? null : inv.slug)} style={actionBtnStyle}>
+                      <span>QR</span>
+                    </button>
                     <button type="button" onClick={() => openEdit(inv)} style={actionBtnStyle}>
                       <Pencil size={14} />
                       <span>{t.edit}</span>
@@ -686,6 +706,11 @@ export function AdminDashboard() {
                       <span>{t.delete}</span>
                     </button>
                   </div>
+                  {qrSlug === inv.slug && (
+                    <div style={{ paddingTop: '0.75rem' }}>
+                      <QrCodeCard url={`${window.location.origin}/i/${inv.slug}`} label={isAr ? 'امسح لفتح الدعوة' : 'Scan to open invitation'} />
+                    </div>
+                  )}
                 </article>
               );
             })}
@@ -904,6 +929,15 @@ export function AdminDashboard() {
                     style={inputStyle}
                   />
                 </Field>
+                <Field label={isAr ? 'نهاية الحفل (ISO) — اختياري' : 'Event end (ISO) — optional'} isAr={isAr}>
+                  <input
+                    dir="ltr"
+                    value={draft.eventEndIso || ''}
+                    onChange={(e) => setDraft({ ...draft, eventEndIso: e.target.value })}
+                    placeholder="2027-02-14T20:00:00+02:00"
+                    style={inputStyle}
+                  />
+                </Field>
                 <Field label={t.timeEnLabel} isAr={isAr}>
                   <input
                     required
@@ -1057,8 +1091,9 @@ export function AdminDashboard() {
                         const file = e.target.files?.[0];
                         if (!file) return;
                         try {
-                          const dataUrl = await compressImageToDataUrl(file, 720);
-                          setDraft((d) => ({ ...d, couplePhotoUrl: dataUrl }));
+                          const { dataUrl, blob } = await compressImage(file, 720);
+                          const url = await uploadInvitationImage(draft.slug || slugify(draft.groomEn, draft.brideEn), blob, 'couple', dataUrl);
+                          setDraft((d) => ({ ...d, couplePhotoUrl: url }));
                         } catch {
                           setFormError('Could not process portrait image.');
                         }
@@ -1256,8 +1291,9 @@ export function AdminDashboard() {
                           const file = e.target.files?.[0];
                           if (!file) return;
                           try {
-                            const dataUrl = await compressImageToDataUrl(file, 780);
-                            setGalleryText((prev) => (prev.trim() ? `${prev.trim()}\n${dataUrl}` : dataUrl));
+                            const { dataUrl, blob } = await compressImage(file, 780);
+                            const url = await uploadInvitationImage(draft.slug || slugify(draft.groomEn, draft.brideEn), blob, 'gallery', dataUrl);
+                            setGalleryText((prev) => (prev.trim() ? `${prev.trim()}\n${url}` : url));
                           } catch {
                             setFormError('Could not process gallery image.');
                           }
@@ -1268,6 +1304,32 @@ export function AdminDashboard() {
                 </Field>
               )}
 
+
+              <Field label={isAr ? 'حالة الدعوة' : 'Invitation status'} isAr={isAr}>
+                <select value={draft.status || 'published'} onChange={(e) => setDraft({ ...draft, status: e.target.value as InvitationStatus })} style={inputStyle}>
+                  <option value="draft">{isAr ? 'مسودة (غير ظاهرة للضيوف)' : 'Draft (hidden)'}</option>
+                  <option value="published">{isAr ? 'منشورة' : 'Published'}</option>
+                  <option value="archived">{isAr ? 'مؤرشفة (غير ظاهرة)' : 'Archived (hidden)'}</option>
+                </select>
+              </Field>
+              <Field label={isAr ? 'برنامج اليوم (سطر لكل فقرة: الوقت عربي | العنوان عربي | المكان عربي | الوقت إنجليزي | العنوان إنجليزي | المكان إنجليزي | رابط خريطة)' : 'Day programme (one line each: timeAr | titleAr | placeAr | timeEn | titleEn | placeEn | mapsUrl)'} isAr={isAr}>
+                <textarea rows={4} value={scheduleText} onChange={(e) => setScheduleText(e.target.value)} placeholder={isAr ? '٤:٠٠ مساءً | الإكليل | الكنيسة | 4:00 PM | Ceremony | Church | https://maps...' : '4:00 PM | Ceremony | Church'} style={inputStyle} />
+              </Field>
+              <Field label={isAr ? 'رابط متابعة العروسين (للقراءة فقط)' : 'Couple follow-up link (read-only)'} isAr={isAr}>
+                <div style={{ display: 'grid', gap: '0.5rem' }}>
+                  <button type="button" style={{ ...actionBtnStyle, alignSelf: 'flex-start' }} onClick={async () => {
+                    const token = randomToken();
+                    const hash = await sha256Hex(token);
+                    setDraft((d) => ({ ...d, clientTokenHash: hash }));
+                    const slug = (draft.slug || slugify(draft.groomEn, draft.brideEn)).trim().toLowerCase();
+                    setClientLink(`${window.location.origin}/follow/${slug}?token=${token}`);
+                  }}>
+                    {isAr ? 'توليد رابط متابعة جديد' : 'Generate new follow-up link'}
+                  </button>
+                  {clientLink && <input dir="ltr" readOnly value={clientLink} onFocus={(e) => e.target.select()} style={inputStyle} />}
+                  <small style={{ color: 'var(--brown-muted)' }}>{isAr ? 'انسخ الرابط واحفظ الدعوة. الرابط يظهر مرة واحدة، وتوليد رابط جديد يلغي القديم بعد الحفظ.' : 'Copy the link and save. It is shown once; generating a new one revokes the old after saving.'}</small>
+                </div>
+              </Field>
               {formError && <p style={{ margin: 0, color: '#9E3A3A' }}>{formError}</p>}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
@@ -1307,9 +1369,29 @@ export function AdminDashboard() {
                   {rsvps.filter((r) => !r.attending).length} {t.declined}
                 </p>
               </div>
-              <button type="button" onClick={() => setRsvpModalSlug(null)} style={iconCloseStyle}>
-                <X size={18} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => downloadRsvpCsv(rsvpModalSlug, rsvps)}
+                  disabled={loadingRsvps || rsvps.length === 0}
+                  style={{
+                    ...actionBtnStyle,
+                    opacity: loadingRsvps || rsvps.length === 0 ? 0.55 : 1,
+                    cursor: loadingRsvps || rsvps.length === 0 ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  <Download size={16} />
+                  {isAr ? 'تصدير CSV' : 'Export CSV'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRsvpModalSlug(null)}
+                  style={iconCloseStyle}
+                  aria-label={isAr ? 'إغلاق' : 'Close'}
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
 
             {loadingRsvps ? (

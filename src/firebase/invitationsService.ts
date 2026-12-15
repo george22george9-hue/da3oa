@@ -11,7 +11,8 @@ import {
 } from 'firebase/firestore';
 import { DEFAULT_INVITATION } from '../data/defaultInvitation';
 import type { InvitationConfig, RsvpEntry } from '../types/invitation';
-import { db } from './client';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { db, storage } from './client';
 
 const INVITATIONS_COL = 'invitations';
 
@@ -80,4 +81,26 @@ export async function listRsvps(slug: string): Promise<RsvpEntry[]> {
     id: d.id,
     ...(d.data() as Omit<RsvpEntry, 'id'>),
   }));
+}
+
+
+/**
+ * Upload an image blob to Firebase Storage and return its public URL.
+ * Falls back to a data URL if Storage is not enabled yet, so existing
+ * invitations and the admin flow never break. Old data-URL images keep working.
+ */
+export async function uploadInvitationImage(
+  slug: string,
+  blob: Blob,
+  kind: 'couple' | 'gallery',
+  fallbackDataUrl: string
+): Promise<string> {
+  try {
+    const safeSlug = slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-') || 'draft';
+    const path = `invitations/${safeSlug}/${kind}-${Date.now()}.jpg`;
+    const snap = await uploadBytes(ref(storage, path), blob, { contentType: 'image/jpeg' });
+    return await getDownloadURL(snap.ref);
+  } catch {
+    return fallbackDataUrl;
+  }
 }

@@ -9,6 +9,18 @@ export type InvitationTheme =
   | 'royal-sapphire'
   | 'terracotta-linen';
 
+export type InvitationStatus = 'draft' | 'published' | 'archived';
+
+export interface ScheduleItem {
+  timeEn: string;
+  timeAr: string;
+  titleEn: string;
+  titleAr: string;
+  placeEn?: string;
+  placeAr?: string;
+  mapsUrl?: string;
+}
+
 export type InvitationLayout = 'editorial-classic' | 'royal-arch' | 'modern-split';
 
 export interface RsvpCustomConfig {
@@ -41,6 +53,7 @@ export interface InvitationConfig {
   theme?: InvitationTheme;
   layout?: InvitationLayout;
   eventDateIso: string; // e.g. '2026-12-12T15:00:00+02:00'
+  eventEndIso?: string; // Optional; ICS falls back to start + 3 hours
   timeLabelEn: string;
   timeLabelAr: string;
   venueNameEn: string;
@@ -61,6 +74,9 @@ export interface InvitationConfig {
   showGallery: boolean;
   galleryUrls: string[];
   musicUrl?: string;
+  status?: InvitationStatus; // undefined = published (backward compatible)
+  schedule?: ScheduleItem[];
+  clientTokenHash?: string; // SHA-256 hex only; plaintext token is shown once in admin
   createdAt: number;
   updatedAt: number;
 }

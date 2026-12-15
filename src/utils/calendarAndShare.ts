@@ -12,7 +12,11 @@ function toIcsUtc(date: Date): string {
 export function downloadIcsFile(inv: InvitationConfig): void {
   const start = new Date(inv.eventDateIso);
   if (Number.isNaN(start.getTime())) return;
-  const end = new Date(start.getTime() + 3 * 60 * 60 * 1000);
+  const configuredEnd = inv.eventEndIso ? new Date(inv.eventEndIso) : null;
+  const end =
+    configuredEnd && !Number.isNaN(configuredEnd.getTime()) && configuredEnd > start
+      ? configuredEnd
+      : new Date(start.getTime() + 3 * 60 * 60 * 1000);
 
   const summary = `${inv.groomEn} & ${inv.brideEn} Wedding`;
   const location = `${inv.venueNameEn}${inv.venueAddressEn ? `, ${inv.venueAddressEn}` : ''}`;

@@ -8,6 +8,9 @@ import { GallerySection } from '../components/GallerySection';
 import { HeroSection } from '../components/HeroSection';
 import { MusicToggle } from '../components/MusicToggle';
 import { RsvpSection } from '../components/RsvpSection';
+import { ScheduleSection } from '../components/ScheduleSection';
+import { trackEvent } from '../utils/analytics';
+import { isPubliclyVisible } from '../utils/invitationLogic';
 import { VenueSection } from '../components/VenueSection';
 import { getInvitationBySlug } from '../firebase/invitationsService';
 import { EnvelopeScene } from '../three/EnvelopeScene';
@@ -47,10 +50,16 @@ export function InvitationPage({ slug }: InvitationPageProps) {
         setNotFound(true);
         setInvitation(null);
       } else {
+        if (!isPubliclyVisible(data)) {
+          setNotFound(true);
+          setInvitation(null);
+          setLoadedSlug(slug);
+          return;
+        }
         setNotFound(false);
         setInvitation(data);
+        trackEvent('invitation_open', slug);
         setLang(data.defaultLang || 'en');
-        document.title = `${data.groomEn} & ${data.brideEn} — Wedding Invitation`;
       }
       setLoadedSlug(slug);
     });
@@ -59,6 +68,17 @@ export function InvitationPage({ slug }: InvitationPageProps) {
       active = false;
     };
   }, [slug]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang === 'ar' ? 'ar' : 'en';
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    if (invitation) {
+      document.title =
+        lang === 'ar'
+          ? `دعوة زفاف ${invitation.groomAr} و ${invitation.brideAr}`
+          : `${invitation.groomEn} & ${invitation.brideEn} — Wedding Invitation`;
+    }
+  }, [invitation, lang]);
 
   useEffect(() => {
     const controller = new WeddingMusicController(invitation?.musicUrl);
@@ -239,6 +259,7 @@ export function InvitationPage({ slug }: InvitationPageProps) {
           <DetailsSection invitation={invitation} lang={lang} />
           <CountdownSection invitation={invitation} lang={lang} />
           <VenueSection invitation={invitation} lang={lang} />
+          <ScheduleSection invitation={invitation} lang={lang} />
           <GallerySection invitation={invitation} lang={lang} />
           <RsvpSection invitation={invitation} lang={lang} />
           <ClosingSection invitation={invitation} lang={lang} />
